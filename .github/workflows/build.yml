@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15   # macos-14 runners are retired
+    runs-on: macos-15   # macos-14 was retired by GitHub
     timeout-minutes: 30
     env:
       MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
