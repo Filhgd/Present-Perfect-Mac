@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15   # macos-14 was retired by GitHub
+    runs-on: macos-15-intel   # temporary: GitHub has no free Apple silicon machines; macos-14 was retired
     timeout-minutes: 30
     env:
       MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
