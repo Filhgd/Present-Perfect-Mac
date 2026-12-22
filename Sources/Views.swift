@@ -4,8 +4,13 @@ import SwiftUI
 // MARK: - Building blocks
 
 struct VisualEffect: NSViewRepresentable {
+    /// Only a background: clicks go to what lies on top of it, so the panel can be dragged by it.
+    final class Backdrop: NSVisualEffectView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+        let view = Backdrop()
         view.material = .popover
         view.blendingMode = .behindWindow
         view.state = .active
@@ -488,6 +493,7 @@ struct PanelView: View {
 struct NoteView: View {
     let note: Note
     let action: (() -> Void)?
+    var onClose: () -> Void = {}
 
     var body: some View {
         Card {
@@ -509,6 +515,17 @@ struct NoteView: View {
                 if let title = note.actionTitle, let action {
                     Button(title, action: action).controlSize(.small)
                 }
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(Color.primary.opacity(0.08)))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(L("Close"))
+                .accessibilityLabel(L("Close"))
             }
             .padding(12)
             .frame(width: 390)
