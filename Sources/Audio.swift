@@ -44,7 +44,8 @@ enum Audio {
         guard AudioObjectGetPropertyDataSize(system, &addr, 0, nil, &size) == noErr, size > 0 else { return [] }
         var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
         guard AudioObjectGetPropertyData(system, &addr, 0, nil, &size, &ids) == noErr else { return [] }
-        return ids
+        // A device can disappear between the two calls: keep only what was filled in.
+        return Array(ids.prefix(Int(size) / MemoryLayout<AudioDeviceID>.size))
     }
 
     private static func hasStreams(_ id: AudioDeviceID, _ scope: AudioObjectPropertyScope) -> Bool {

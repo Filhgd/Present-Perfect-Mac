@@ -25,7 +25,7 @@ mkdir -p build dist
 # Compile for both architectures and combine.
 SDK=$(xcrun --sdk macosx --show-sdk-path)
 for ARCH in arm64 x86_64; do
-  xcrun swiftc -O -swift-version 5 -sdk "$SDK" -target "$ARCH-apple-macos14.0" \
+  xcrun swiftc -O -whole-module-optimization -swift-version 5 -sdk "$SDK" -target "$ARCH-apple-macos14.0" \
     -module-name PresentPerfect Sources/*.swift -o "build/$EXE-$ARCH"
 done
 lipo -create -output "build/$EXE" "build/$EXE-arm64" "build/$EXE-x86_64"

@@ -702,7 +702,8 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let keys = self.keys   // sorted once per redraw, not again for every row
+        return VStack(alignment: .leading, spacing: 12) {
             Text(L("Remembered screens")).font(.system(size: 13, weight: .semibold))
             if store.screens.isEmpty {
                 NoteBox(text: L("No screens remembered yet. Connect a screen, choose what to do and press Return."))
