@@ -15,7 +15,8 @@ enum Diagnostics {
 
         out.append("")
         out.append("SCREENS")
-        for d in Displays.online() {
+        let screens = Displays.online()
+        for d in screens {
             var line = "- id \(d.id): \(d.name ?? "(mirrored, no name)")"
             line += d.isBuiltin ? ", built-in" : ", external"
             line += ", key \(d.key)"
@@ -27,7 +28,7 @@ enum Diagnostics {
 
         out.append("")
         out.append("PICTURE MODES")
-        let externals = Displays.online().filter { !$0.isBuiltin }
+        let externals = screens.filter { !$0.isBuiltin }
         if externals.isEmpty { out.append("- no external screen") }
         for d in externals {
             let modes = Displays.modes(of: d.id)

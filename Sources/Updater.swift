@@ -131,13 +131,19 @@ enum Updater {
 
     /// Unpacks the zip and returns the app inside, after checking its signature.
     static func unpackAndVerify(zip: URL, teamID: String) throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("PresentPerfect-update-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path]).status == 0 else { throw UpdateError.unzip }
-        let items = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
-        guard let app = items.first(where: { $0.pathExtension == "app" }) else { throw UpdateError.noApp }
-        try verify(app: app, teamID: teamID)
-        return app
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("PresentPerfect-update-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        do {
+            guard run("/usr/bin/ditto", ["-x", "-k", zip.path, dir.path]).status == 0 else { throw UpdateError.unzip }
+            let items = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            guard let app = items.first(where: { $0.pathExtension == "app" }) else { throw UpdateError.noApp }
+            try verify(app: app, teamID: teamID)
+            return app
+        } catch {
+            try? fm.removeItem(at: dir)   // a refused download does not stay on the disk
+            throw error
+        }
     }
 
     /// Team ID of the Developer ID that signed this running app; nil for a build signed ad hoc.
@@ -276,7 +282,8 @@ final class UpdateManager: ObservableObject {
                 let report = self.reportInSettings
                 self.reportInSettings = false
                 let isManual = manual || report
-                self.defaults.set(Date(), forKey: "lastUpdateCheck")
+                // Only a check that got an answer counts: without internet the next hourly tick tries again.
+                if case .success = result { self.defaults.set(Date(), forKey: "lastUpdateCheck") }
                 switch result {
                 case .failure:
                     self.working = false
@@ -324,8 +331,11 @@ final class UpdateManager: ObservableObject {
             case .failure(let error):
                 outcome = .failure(error)
             case .success(let zip):
+                // The download and the unpacked copy are only needed until the app is installed.
+                defer { try? FileManager.default.removeItem(at: zip) }
                 do {
                     let app = try Updater.unpackAndVerify(zip: zip, teamID: team)
+                    defer { try? FileManager.default.removeItem(at: app.deletingLastPathComponent()) }
                     let newVersion = Updater.version(of: app)
                     guard Updater.isNewer(newVersion, than: Build.version) else { throw UpdateError.notNewer(newVersion) }
                     try Updater.install(app: app, replacing: target)

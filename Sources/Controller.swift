@@ -154,7 +154,8 @@ final class Controller: ObservableObject {
         if panelVisible { hidePanel() }
         onOverlays()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-            guard let self else { return }
+            // A screen that came back in the meantime is handled as a new connection.
+            guard let self, self.externals.isEmpty else { return }
             self.reloadOutputs()
             // macOS usually switches back by itself. Make sure sound does not stay on the screen's device.
             if let current = self.currentOutputDevice, current.isScreen || current.isClickShare,
@@ -333,13 +334,13 @@ final class Controller: ObservableObject {
 
     func refreshPicture() {
         guard let d = pictureDisplay else {
-            pictureLabel = ""
-            otherModes = []
+            publish(\.pictureLabel, "")
+            publish(\.otherModes, [])
             return
         }
-        pictureLabel = Displays.currentMode(of: d.id)?.label ?? ""
+        publish(\.pictureLabel, Displays.currentMode(of: d.id)?.label ?? "")
         let list = PicturePlan.others(Displays.modes(of: d.id))
-        otherModes = list.map { ModeChoice(id: $0.key, label: PicturePlan.menuLabel($0, in: list), short: $0.size) }
+        publish(\.otherModes, list.map { ModeChoice(id: $0.key, label: PicturePlan.menuLabel($0, in: list), short: $0.size) })
     }
 
     /// The mode a choice stands for on this screen, or nil when the screen has none.
@@ -472,8 +473,14 @@ final class Controller: ObservableObject {
 
     func reloadOutputs() {
         let all = Audio.outputs()
-        outputs = all.filter { !$0.isVirtual } + all.filter(\.isVirtual)   // software devices last
-        currentOutput = Audio.defaultOutput
+        publish(\.outputs, all.filter { !$0.isVirtual } + all.filter(\.isVirtual))   // software devices last
+        publish(\.currentOutput, Audio.defaultOutput)
+    }
+
+    /// Publishes only a real change. macOS reports several sound and screen changes in a row,
+    /// and every published value redraws the panel and Settings.
+    private func publish<T: Equatable>(_ keyPath: ReferenceWritableKeyPath<Controller, T>, _ value: T) {
+        if self[keyPath: keyPath] != value { self[keyPath: keyPath] = value }
     }
 
     var currentOutputDevice: AudioOutput? { outputs.first { $0.id == currentOutput } }
@@ -532,7 +539,9 @@ final class Controller: ObservableObject {
             completion(target)
         } else if attempt < 8 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                self?.routeSound(preferredUID: preferredUID, display: display, attempt: attempt + 1, completion: completion)
+                // Unplugged while waiting: nothing to route, and no note about a screen that is gone.
+                guard let self, self.connectedKeys.contains(display.key) else { return }
+                self.routeSound(preferredUID: preferredUID, display: display, attempt: attempt + 1, completion: completion)
             }
         } else {
             completion(nil)
