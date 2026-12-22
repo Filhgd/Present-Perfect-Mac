@@ -18,8 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var panel: KeyPanel?
     private var notePanel: NSPanel?
     private var noteTimer: Timer?
-    private var noteDeadline = Date()
-    private var noteRemaining: TimeInterval = 0
+    private var panelDrag: (mouse: NSPoint, origin: NSPoint)?
     private var keyMonitor: Any?
     private var statusItem: NSStatusItem!
     private var hotKey: HotKey?
@@ -146,7 +145,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Panel
 
     private func makePanel() -> KeyPanel {
-        let host = NSHostingController(rootView: PanelView(c: controller))
+        // The panel is dragged by any part that is not a button or a field. The app moves the window
+        // itself, because isMovableByWindowBackground did not move this borderless SwiftUI panel.
+        let drag = DragGesture(minimumDistance: 3, coordinateSpace: .global)
+            .onChanged { [weak self] _ in self?.dragPanel() }
+            .onEnded { [weak self] _ in self?.endPanelDrag() }
+        let host = NSHostingController(rootView: PanelView(c: controller).contentShape(Rectangle()).gesture(drag))
         host.sizingOptions = [.preferredContentSize]
         let p = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: 470, height: 320),
                          styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -156,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         p.hasShadow = true
         p.level = .statusBar
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        p.isMovableByWindowBackground = true
+        p.isMovableByWindowBackground = false
         p.hidesOnDeactivate = false
         p.becomesKeyOnlyIfNeeded = false
         p.isReleasedWhenClosed = false
@@ -180,7 +184,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func hidePanel() {
+        panelDrag = nil
         panel?.orderOut(nil)
+    }
+
+    /// Follows the pointer on the screen, not in the window: the window moves under it.
+    private func dragPanel() {
+        guard let p = panel else { return }
+        let mouse = NSEvent.mouseLocation
+        let start = panelDrag ?? (mouse: mouse, origin: p.frame.origin)
+        panelDrag = start
+        p.setFrameOrigin(NSPoint(x: start.origin.x + mouse.x - start.mouse.x, y: start.origin.y + mouse.y - start.mouse.y))
+    }
+
+    private func endPanelDrag() {
+        panelDrag = nil
+        updateOverlays()   // the panel may be on another screen now
     }
 
     /// Clicking somewhere else closes the panel, except right after a change of screens
@@ -249,8 +268,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 act()
             }
         }
-        let view = NoteView(note: note, action: wrapped)
-            .onHover { [weak self] inside in self?.noteHover(inside) }
+        let view = NoteView(note: note, action: wrapped, onClose: { [weak self] in self?.hideNote() })
         let host = FirstClickHostingView(rootView: AnyView(view))
         let p = notePanel ?? makeNotePanel()
         notePanel = p
@@ -268,17 +286,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func scheduleNoteHide(after seconds: TimeInterval) {
         noteTimer?.invalidate()
-        noteDeadline = Date().addingTimeInterval(seconds)
-        noteTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in self?.hideNote() }
+        noteTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in self?.noteTimeUp() }
     }
 
-    /// Hovering keeps the note; leaving gives it the rest of its time (at least 2 seconds).
-    private func noteHover(_ inside: Bool) {
-        if inside {
-            noteRemaining = max(2, noteDeadline.timeIntervalSinceNow)
-            noteTimer?.invalidate()
+    /// The note stays while the pointer is on it and goes 2 seconds after the pointer left.
+    /// It looks where the pointer is instead of waiting for a "pointer left" event, which may never come.
+    private func noteTimeUp() {
+        if let p = notePanel, p.isVisible, NSMouseInRect(NSEvent.mouseLocation, p.frame, false) {
+            scheduleNoteHide(after: 2)
         } else {
-            scheduleNoteHide(after: noteRemaining)
+            hideNote()
         }
     }
 
